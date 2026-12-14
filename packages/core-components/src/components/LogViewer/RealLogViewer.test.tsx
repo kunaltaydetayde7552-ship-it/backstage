@@ -76,6 +76,17 @@ describe('RealLogViewer', () => {
     expect(copyToClipboard).toHaveBeenCalledWith('Derp');
   });
 
+  it('keeps a rendered row mounted when viewer state changes', async () => {
+    const rendered = await renderInTestApp(<RealLogViewer text={testText} />);
+    const line = rendered.getByRole('row', { name: '2' });
+    const row = line.parentElement;
+
+    await userEvent.click(line);
+    await userEvent.click(rendered.getByTestId('copy-button'));
+
+    expect(line.parentElement).toBe(row);
+  });
+
   it('should render download button when showDownloadButton is true', async () => {
     const onDownloadLog = jest.fn();
     const rendered = await renderInTestApp(

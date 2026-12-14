@@ -18,7 +18,7 @@ import Box from '@material-ui/core/Box';
 import IconButton from '@material-ui/core/IconButton';
 import CopyIcon from '@material-ui/icons/FileCopy';
 import classnames from 'classnames';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import AutoSizer from 'react-virtualized-auto-sizer';
 import { FixedSizeList, VariableSizeList } from 'react-window';
@@ -55,6 +55,8 @@ export function RealLogViewer(props: RealLogViewerProps) {
 
   const search = useLogViewerSearch(lines);
   const selection = useLogViewerSelection(lines);
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   const location = useLocation();
 
   useEffect(() => {
@@ -87,27 +89,33 @@ export function RealLogViewer(props: RealLogViewerProps) {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSelectLine = (
-    line: number,
-    event: {
-      shiftKey: boolean;
-      metaKey: boolean;
-      ctrlKey: boolean;
-      preventDefault: () => void;
+  const handleSelectLine = useCallback(
+    (
+      line: number,
+      event: {
+        shiftKey: boolean;
+        metaKey: boolean;
+        ctrlKey: boolean;
+        preventDefault: () => void;
+      },
+    ) => {
+      event.preventDefault();
+      selectionRef.current.setSelection(
+        line,
+        event.shiftKey,
+        event.metaKey || event.ctrlKey,
+      );
     },
-  ) => {
-    event.preventDefault();
-    selection.setSelection(
-      line,
-      event.shiftKey,
-      event.metaKey || event.ctrlKey,
-    );
-  };
+    [],
+  );
 
-  const handleCopySelection = (line: number) => {
-    selection.copySelection(line);
-    setShowCopyInfo(true);
-  };
+  const handleCopySelection = useCallback(
+    (line: number) => {
+      selectionRef.current.copySelection(line);
+      setShowCopyInfo(true);
+    },
+    [],
+  );
 
   const handleCopyLog = async () => {
     try {
@@ -118,17 +126,89 @@ export function RealLogViewer(props: RealLogViewerProps) {
     }
   };
 
-  function setRowHeight(index: number, size: number) {
-    if (shouldTextWrap && listInstance) {
-      (listInstance as VariableSizeList<AnsiLine[]>).resetAfterIndex(0);
-      // lineNumber is 1-based but index is 0-based
-      heights.current[index - 1] = size;
-    }
-  }
+  const setRowHeight = useCallback(
+    (index: number, size: number) => {
+      if (shouldTextWrap && listInstance) {
+        (listInstance as VariableSizeList<AnsiLine[]>).resetAfterIndex(0);
+        // lineNumber is 1-based but index is 0-based
+        heights.current[index - 1] = size;
+      }
+    },
+    [listInstance, shouldTextWrap],
+  );
 
-  function getRowHeight(index: number) {
-    return heights.current[index] || 20;
-  }
+  const getRowHeight = useCallback(
+    (index: number) => heights.current[index] || 20,
+    [],
+  );
+
+  // Keep the row renderer stable across parent updates. Recreating it inside
+  // AutoSizer causes react-window to remount every row, which clears native
+  // text selection whenever the viewer state changes.
+  const renderItem = useCallback(
+    ({
+      index,
+      style,
+      data,
+    }: {
+      index: number;
+      style: React.CSSProperties;
+      data: AnsiLine[];
+    }) => {
+      const line = data[index];
+      const { lineNumber } = line;
+      return (
+        <Box
+          style={{ ...style }}
+          className={classnames(classes.line, {
+            [classes.lineSelected]: selectionRef.current.isSelected(lineNumber),
+          })}
+        >
+          {selectionRef.current.shouldShowCopyButton(lineNumber) && (
+            <IconButton
+              data-testid="copy-button"
+              size="small"
+              className={classes.lineCopyButton}
+              onClick={() => handleCopySelection(lineNumber)}
+            >
+              <CopyIcon fontSize="inherit" />
+            </IconButton>
+          )}
+          <a
+            role="row"
+            target="_self"
+            href={`#line-${lineNumber}`}
+            className={classes.lineNumber}
+            onClick={event => handleSelectLine(lineNumber, event)}
+            onKeyPress={event => handleSelectLine(lineNumber, event)}
+          >
+            {lineNumber}
+          </a>
+          <LogLine
+            setRowHeight={shouldTextWrap ? setRowHeight : undefined}
+            line={line}
+            classes={classes}
+            searchText={search.searchText}
+            highlightResultIndex={
+              search.resultLine === lineNumber
+                ? search.resultLineIndex
+                : undefined
+            }
+          />
+        </Box>
+      );
+    },
+    [
+      classes,
+      handleCopySelection,
+      handleSelectLine,
+      search.resultLine,
+      search.resultLineIndex,
+      search.searchText,
+      setRowHeight,
+      shouldTextWrap,
+    ],
+  );
 
   return (
     <>
@@ -141,59 +221,6 @@ export function RealLogViewer(props: RealLogViewerProps) {
             width: width || 640,
             itemData: search.lines,
             itemCount: search.lines.length,
-          };
-
-          const renderItem = ({
-            index,
-            style,
-            data,
-          }: {
-            index: number;
-            style: React.CSSProperties;
-            data: AnsiLine[];
-          }) => {
-            const line = data[index];
-            const { lineNumber } = line;
-            return (
-              <Box
-                style={{ ...style }}
-                className={classnames(classes.line, {
-                  [classes.lineSelected]: selection.isSelected(lineNumber),
-                })}
-              >
-                {selection.shouldShowCopyButton(lineNumber) && (
-                  <IconButton
-                    data-testid="copy-button"
-                    size="small"
-                    className={classes.lineCopyButton}
-                    onClick={() => handleCopySelection(lineNumber)}
-                  >
-                    <CopyIcon fontSize="inherit" />
-                  </IconButton>
-                )}
-                <a
-                  role="row"
-                  target="_self"
-                  href={`#line-${lineNumber}`}
-                  className={classes.lineNumber}
-                  onClick={event => handleSelectLine(lineNumber, event)}
-                  onKeyPress={event => handleSelectLine(lineNumber, event)}
-                >
-                  {lineNumber}
-                </a>
-                <LogLine
-                  setRowHeight={shouldTextWrap ? setRowHeight : undefined}
-                  line={line}
-                  classes={classes}
-                  searchText={search.searchText}
-                  highlightResultIndex={
-                    search.resultLine === lineNumber
-                      ? search.resultLineIndex
-                      : undefined
-                  }
-                />
-              </Box>
-            );
           };
 
           return (
