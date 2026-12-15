@@ -175,33 +175,40 @@ export const useTechDocsReaderDom = (
     };
   }, [dom, updateSidebarPositionAndHeight]);
 
-  // dynamically set width of footer to accommodate for pinning of the sidebar
-  const updateFooterWidth = useCallback(() => {
+  // Dynamically size the fixed footer and reserve enough space for it at the
+  // end of the document. Zensical (and long translated link titles) can make
+  // the previous/next footer taller than the 50px CSS fallback.
+  const updateFooterLayout = useCallback(() => {
     if (!dom) return;
     const footer = dom.querySelector<HTMLElement>('.md-footer');
     if (footer) {
       footer.style.width = `${dom.getBoundingClientRect().width}px`;
+
+      const content = dom.querySelector<HTMLElement>('.md-content');
+      if (content) {
+        content.style.marginBottom = `${footer.getBoundingClientRect().height}px`;
+      }
     }
   }, [dom]);
 
   useEffect(() => {
-    window.addEventListener('resize', updateFooterWidth);
+    window.addEventListener('resize', updateFooterLayout);
     return () => {
-      window.removeEventListener('resize', updateFooterWidth);
+      window.removeEventListener('resize', updateFooterLayout);
     };
-  }, [dom, updateFooterWidth]);
+  }, [dom, updateFooterLayout]);
 
   // an update to "state" might lead to an updated UI so we include it as a trigger
   useEffect(() => {
     if (!isStyleLoading) {
-      updateFooterWidth();
+      updateFooterLayout();
       updateSidebarPositionAndHeight();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     state,
     isStyleLoading,
-    updateFooterWidth,
+    updateFooterLayout,
     updateSidebarPositionAndHeight,
   ]);
 
