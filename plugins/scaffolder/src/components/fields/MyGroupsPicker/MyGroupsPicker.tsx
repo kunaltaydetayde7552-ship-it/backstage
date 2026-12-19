@@ -167,14 +167,16 @@ export const MyGroupsPicker = (props: MyGroupsPickerProps) => {
     (key: Key | null) => {
       if (key !== null) {
         const value = String(key);
+        const selectedOption = buiOptions.find(option => option.value === value);
         lastCommittedRef.current = value;
+        setInputValue(selectedOption?.label || value);
         onChange(value);
       } else if (!inputValue) {
         lastCommittedRef.current = '';
         onChange('');
       }
     },
-    [inputValue, onChange],
+    [buiOptions, inputValue, onChange],
   );
 
   const handleBlur = useCallback(() => {

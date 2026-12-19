@@ -35,7 +35,12 @@ import {
 import userEvent from '@testing-library/user-event';
 import { ScaffolderRJSFFieldProps as FieldProps } from '@backstage/plugin-scaffolder-react';
 import { DefaultEntityPresentationApi } from '@backstage/plugin-catalog';
-import { ComponentType, PropsWithChildren, ReactNode } from 'react';
+import {
+  ComponentType,
+  PropsWithChildren,
+  ReactNode,
+  useState,
+} from 'react';
 import { useTranslationRef } from '@backstage/frontend-plugin-api';
 import { scaffolderTranslationRef } from '../../../translation';
 import { useScaffolderTheme } from '@backstage/plugin-scaffolder-react/alpha';
@@ -487,6 +492,79 @@ describe('<MyGroupsPicker />', () => {
 
       release();
       await waitFor(() => expect(input).toHaveValue('group1'));
+    });
+
+    it('keeps the preset selection when blur occurs before catalog loading completes', async () => {
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      catalogApi.streamEntities.mockImplementation(async function* () {
+        await pending;
+        yield entities;
+      });
+
+      const { getByRole } = await renderBuiPicker('group:default/group1');
+      const input = getByRole('textbox');
+
+      expect(input).toHaveValue('group:default/group1');
+      fireEvent.blur(input);
+
+      expect(input).toHaveValue('group:default/group1');
+      expect(onChange).not.toHaveBeenCalled();
+
+      release();
+      await waitFor(() => expect(input).toHaveValue('group1'));
+    });
+
+    it('updates the committed form value and displayed label after a valid selection rerender', async () => {
+      mockUseScaffolderTheme.mockReturnValue('bui');
+      const StatefulPicker = () => {
+        const [formData, setFormData] = useState<string | undefined>();
+        return (
+          <>
+            <MyGroupsPicker
+              onChange={value => setFormData(value)}
+              schema={schema}
+              required={required}
+              uiSchema={{}}
+              formData={formData}
+            />
+            <output data-testid="form-data">{formData}</output>
+          </>
+        );
+      };
+
+      const { getByRole, getByTestId } = await renderInTestApp(
+        <TestApiProvider
+          apis={[
+            [identityApiRef, mockIdentityApi],
+            [catalogApiRef, catalogApi],
+            [errorApiRef, mockErrorApi],
+            [
+              entityPresentationApiRef,
+              DefaultEntityPresentationApi.create({ catalogApi }),
+            ],
+          ]}
+        >
+          <StatefulPicker />
+        </TestApiProvider>,
+      );
+
+      await waitFor(() => expect(catalogApi.streamEntities).toHaveBeenCalled());
+      const input = getByRole('textbox');
+      await userEvent.click(input);
+      await userEvent.type(input, 'group');
+      const option = await waitFor(() =>
+        getByRole('option', { name: 'group1' }),
+      );
+      await userEvent.click(option);
+
+      await waitFor(() => expect(input).toHaveValue('group1'));
+      expect(getByTestId('form-data')).toHaveTextContent(
+        'group:default/group1',
+      );
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 });
