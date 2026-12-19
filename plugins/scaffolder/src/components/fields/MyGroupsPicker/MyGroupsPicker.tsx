@@ -20,6 +20,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -148,14 +149,48 @@ export const MyGroupsPicker = (props: MyGroupsPickerProps) => {
   }, [formData, buiOptions]);
 
   const selectedKey =
-    formData && buiOptions.some(o => o.value === formData) ? formData : null;
+    formData && (loading || buiOptions.some(o => o.value === formData))
+      ? formData
+      : null;
+
+  // Keep track of the value that was last committed to the form. React Aria
+  // clears the selection while a user edits the input, and may report that
+  // transient state again on blur. Without this guard, an invalid replacement
+  // can either submit the old value or clear a preset while the options load.
+  const lastCommittedRef = useRef(formData);
+
+  useEffect(() => {
+    lastCommittedRef.current = formData;
+  }, [formData]);
 
   const handleSelectionChange = useCallback(
     (key: Key | null) => {
-      onChange(key !== null ? String(key) : '');
+      if (key !== null) {
+        const value = String(key);
+        lastCommittedRef.current = value;
+        onChange(value);
+      } else if (!inputValue) {
+        lastCommittedRef.current = '';
+        onChange('');
+      }
     },
-    [onChange],
+    [inputValue, onChange],
   );
+
+  const handleBlur = useCallback(() => {
+    if (!inputValue) {
+      if (lastCommittedRef.current) {
+        lastCommittedRef.current = '';
+        onChange('');
+      }
+      return;
+    }
+
+    const selectedLabel = buiOptions.find(o => o.value === formData)?.label;
+    if (formData && selectedLabel && inputValue !== selectedLabel) {
+      setInputValue(selectedLabel);
+    }
+  }, [buiOptions, formData, inputValue, onChange]);
 
   useEffect(() => {
     if (required && groups?.catalogEntities.length === 1 && !selectedEntity) {
@@ -183,6 +218,7 @@ export const MyGroupsPicker = (props: MyGroupsPickerProps) => {
           inputValue={inputValue}
           onInputChange={setInputValue}
           onSelectionChange={handleSelectionChange}
+          onBlur={handleBlur}
           isLoading={loading}
           options={buiOptions}
           allowsCustomValue={false}

@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { waitFor } from '@testing-library/react';
+import { fireEvent, waitFor } from '@testing-library/react';
 import { catalogApiMock } from '@backstage/plugin-catalog-react/testUtils';
 import { MyGroupsPicker } from './MyGroupsPicker';
 import {
@@ -38,6 +38,14 @@ import { DefaultEntityPresentationApi } from '@backstage/plugin-catalog';
 import { ComponentType, PropsWithChildren, ReactNode } from 'react';
 import { useTranslationRef } from '@backstage/frontend-plugin-api';
 import { scaffolderTranslationRef } from '../../../translation';
+import { useScaffolderTheme } from '@backstage/plugin-scaffolder-react/alpha';
+
+jest.mock('@backstage/plugin-scaffolder-react/alpha', () => ({
+  ...jest.requireActual('@backstage/plugin-scaffolder-react/alpha'),
+  useScaffolderTheme: jest.fn(() => 'mui'),
+}));
+
+const mockUseScaffolderTheme = useScaffolderTheme as jest.Mock;
 
 const mockIdentityApi = mockApis.identity({
   userEntityRef: 'user:default/bob',
@@ -61,6 +69,7 @@ describe('<MyGroupsPicker />', () => {
   };
 
   beforeEach(() => {
+    mockUseScaffolderTheme.mockReturnValue('mui');
     entities = [
       {
         apiVersion: 'backstage.io/v1alpha1',
@@ -406,6 +415,78 @@ describe('<MyGroupsPicker />', () => {
       expect(queryByText(description.default!)).toBe(null);
       expect(queryByText(description.fromSchema)).toBe(null);
       expect(getByText(description.fromUiSchema)).toBeInTheDocument();
+    });
+  });
+
+  describe('BUI controlled input', () => {
+    const renderBuiPicker = async (formData?: string) => {
+      mockUseScaffolderTheme.mockReturnValue('bui');
+      const props = {
+        onChange,
+        schema,
+        required,
+        uiSchema: {},
+        formData,
+      } as unknown as FieldProps<string>;
+
+      return renderInTestApp(
+        <TestApiProvider
+          apis={[
+            [identityApiRef, mockIdentityApi],
+            [catalogApiRef, catalogApi],
+            [errorApiRef, mockErrorApi],
+            [
+              entityPresentationApiRef,
+              DefaultEntityPresentationApi.create({ catalogApi }),
+            ],
+          ]}
+        >
+          <MyGroupsPicker {...props} />
+        </TestApiProvider>,
+      );
+    };
+
+    it('clears the committed group when the input is emptied', async () => {
+      const { getByRole } = await renderBuiPicker('group:default/group1');
+      const input = getByRole('textbox');
+
+      await waitFor(() => expect(input).toHaveValue('group1'));
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.blur(input);
+
+      expect(onChange).toHaveBeenCalledWith('');
+    });
+
+    it('restores the selected label after an invalid replacement', async () => {
+      const { getByRole } = await renderBuiPicker('group:default/group1');
+      const input = getByRole('textbox');
+
+      await waitFor(() => expect(input).toHaveValue('group1'));
+      fireEvent.change(input, { target: { value: 'xyz' } });
+      fireEvent.blur(input);
+
+      expect(input).toHaveValue('group1');
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps a preset selection while groups are loading', async () => {
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      catalogApi.streamEntities.mockImplementation(async function* () {
+        await pending;
+        yield entities;
+      });
+
+      const { getByRole } = await renderBuiPicker('group:default/group1');
+      const input = getByRole('textbox');
+
+      expect(input).toHaveValue('group:default/group1');
+      expect(onChange).not.toHaveBeenCalled();
+
+      release();
+      await waitFor(() => expect(input).toHaveValue('group1'));
     });
   });
 });
